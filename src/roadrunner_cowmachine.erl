@@ -20,8 +20,8 @@ The listener options mean what `cowmachine_server` says:
 
 - `port`, `ip`, `ipv6_v6only`, and `tls` for HTTPS (the `ssl` server
   options). Over TLS a listener serves HTTP/2 and HTTP/1.1, as Cowboy
-  does, and plain HTTP/1.1 otherwise: Roadrunner can't serve HTTP/1.1 and
-  cleartext HTTP/2 on one port, and browsers only use HTTP/2 over TLS.
+  does, and plain HTTP/1.1 otherwise, since browsers only use HTTP/2 over
+  TLS.
 - `backlog`, `max_connections` and `num_acceptors`, Roadrunner's
   `socket_backlog`, `max_clients` and `num_acceptors`
 - `request_timeout`, in milliseconds
@@ -416,6 +416,8 @@ multipart_error(Reason) when
     Reason =:= no_header_terminator;
     Reason =:= no_part_terminator;
     Reason =:= headers_too_large;
+    Reason =:= too_many_parts;
+    Reason =:= too_many_headers;
     Reason =:= bad_header;
     Reason =:= malformed
 ->
