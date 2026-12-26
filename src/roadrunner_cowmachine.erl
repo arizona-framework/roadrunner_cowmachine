@@ -58,7 +58,9 @@ start, after Roadrunner has read the request's headers.
 
 A controller's WebSocket upgrade runs its `cowboy_websocket` callbacks on a
 Roadrunner WebSocket session. Cowboy's `idle_timeout`, `max_frame_size`
-and `compress` options carry over. A WebSocket needs HTTP/1.1.
+and `compress` options carry over. Without `max_frame_size`, a message may
+be as large as the listener's `ws` option allows, 1 MB by default. A
+WebSocket needs HTTP/1.1.
 """.
 
 -behaviour(cowmachine_server).
