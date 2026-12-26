@@ -85,6 +85,8 @@ and `compress` options carry over. A WebSocket needs HTTP/1.1.
 %% Cowboy's defaults for the body-reading `length` option.
 -define(READ_BODY_LENGTH, 8000000).
 -define(READ_PART_LENGTH, 64000).
+%% The largest WebSocket frame and message cap Roadrunner takes.
+-define(MAX_FRAME_SIZE, 16#7FFFFFFF).
 
 %% The process dictionary key of the request's metrics.
 -define(METRICS, roadrunner_cowmachine_metrics).
@@ -289,11 +291,16 @@ websocket_upgrade(Req, Env, Handler, State, Opts) ->
 ws_opts(Opts, Req) ->
     maps:fold(
         fun
-            (idle_timeout, Timeout, Acc) -> Acc#{idle_timeout => Timeout};
-            (max_frame_size, infinity, Acc) -> Acc;
-            (max_frame_size, Size, Acc) -> Acc#{max_frame_size => Size, max_message_size => Size};
-            (compress, Compress, Acc) -> Acc#{compress => Compress};
-            (_Key, _Value, Acc) -> Acc
+            (idle_timeout, Timeout, Acc) ->
+                Acc#{idle_timeout => Timeout};
+            (max_frame_size, Size0, Acc) ->
+                %% `infinity` too: an atom is over every number.
+                Size = min(Size0, ?MAX_FRAME_SIZE),
+                Acc#{max_frame_size => Size, max_message_size => Size};
+            (compress, Compress, Acc) ->
+                Acc#{compress => Compress};
+            (_Key, _Value, Acc) ->
+                Acc
         end,
         #{headers => response_headers(#{}, Req)},
         Opts

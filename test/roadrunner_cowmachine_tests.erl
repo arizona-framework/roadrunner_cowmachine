@@ -22,7 +22,13 @@ ws_opts_maps_cowboy_options_test() ->
         roadrunner_cowmachine:ws_opts(Opts, Req)
     ).
 
+%% No cap, and one over Roadrunner's largest, are that largest.
 ws_opts_unbounded_frames_test() ->
-    ?assertEqual(
-        #{headers => []}, roadrunner_cowmachine:ws_opts(#{max_frame_size => infinity}, #{})
-    ).
+    Max = 16#7FFFFFFF,
+    [
+        ?assertEqual(
+            #{headers => [], max_frame_size => Max, max_message_size => Max},
+            roadrunner_cowmachine:ws_opts(#{max_frame_size => Size}, #{})
+        )
+     || Size <- [infinity, 16#100000000]
+    ].
