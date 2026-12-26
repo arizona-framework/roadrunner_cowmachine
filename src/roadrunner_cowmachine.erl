@@ -20,8 +20,8 @@ The listener options mean what `cowmachine_server` says:
 
 - `port`, `ip`, `ipv6_v6only`, and `tls` for HTTPS (the `ssl` server
   options). Over TLS a listener serves HTTP/2 and HTTP/1.1, as Cowboy
-  does, and plain HTTP/1.1 otherwise: Roadrunner can't serve HTTP/1.1 and
-  cleartext HTTP/2 on one port, and browsers only use HTTP/2 over TLS.
+  does, and plain HTTP/1.1 otherwise, since browsers only use HTTP/2 over
+  TLS.
 - `backlog`, `max_connections` and `num_acceptors`, Roadrunner's
   `socket_backlog`, `max_clients` and `num_acceptors`
 - `request_timeout`, in milliseconds
@@ -58,7 +58,9 @@ start, after Roadrunner has read the request's headers.
 
 A controller's WebSocket upgrade runs its `cowboy_websocket` callbacks on a
 Roadrunner WebSocket session. Cowboy's `idle_timeout`, `max_frame_size`
-and `compress` options carry over. A WebSocket needs HTTP/1.1.
+and `compress` options carry over. Without `max_frame_size`, a message may
+be as large as the listener's `ws` option allows, 1 MB by default. A
+WebSocket needs HTTP/1.1.
 """.
 
 -behaviour(cowmachine_server).
@@ -85,6 +87,8 @@ and `compress` options carry over. A WebSocket needs HTTP/1.1.
 %% Cowboy's defaults for the body-reading `length` option.
 -define(READ_BODY_LENGTH, 8000000).
 -define(READ_PART_LENGTH, 64000).
+%% The largest WebSocket frame and message cap Roadrunner takes.
+-define(MAX_FRAME_SIZE, 16#7FFFFFFF).
 
 %% The process dictionary key of the request's metrics.
 -define(METRICS, roadrunner_cowmachine_metrics).
@@ -289,15 +293,24 @@ websocket_upgrade(Req, Env, Handler, State, Opts) ->
 ws_opts(Opts, Req) ->
     maps:fold(
         fun
-            (idle_timeout, Timeout, Acc) -> Acc#{idle_timeout => Timeout};
-            (max_frame_size, infinity, Acc) -> Acc;
-            (max_frame_size, Size, Acc) -> Acc#{max_frame_size => Size, max_message_size => Size};
-            (compress, Compress, Acc) -> Acc#{compress => Compress};
-            (_Key, _Value, Acc) -> Acc
+            (idle_timeout, Timeout, Acc) ->
+                Acc#{idle_timeout => Timeout};
+            (max_frame_size, Size0, Acc) ->
+                Size = frame_size(Size0),
+                Acc#{max_frame_size => Size, max_message_size => Size};
+            (compress, Compress, Acc) ->
+                Acc#{compress => Compress};
+            (_Key, _Value, Acc) ->
+                Acc
         end,
         #{headers => response_headers(#{}, Req)},
         Opts
     ).
+
+%% No cap, or one over Roadrunner's largest, is that largest.
+-spec frame_size(non_neg_integer() | infinity) -> non_neg_integer().
+frame_size(infinity) -> ?MAX_FRAME_SIZE;
+frame_size(Size) when is_integer(Size) -> min(Size, ?MAX_FRAME_SIZE).
 
 %% =============================================================================
 %% Metrics
@@ -416,6 +429,8 @@ multipart_error(Reason) when
     Reason =:= no_header_terminator;
     Reason =:= no_part_terminator;
     Reason =:= headers_too_large;
+    Reason =:= too_many_parts;
+    Reason =:= too_many_headers;
     Reason =:= bad_header;
     Reason =:= malformed
 ->

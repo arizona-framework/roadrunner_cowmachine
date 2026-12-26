@@ -33,6 +33,7 @@ what the request's path names.
     reads_multipart_parts/1,
     malformed_multipart/1,
     multipart_part_cut_short/1,
+    multipart_over_the_limits/1,
     multipart_read_timeout/1,
     metrics_of_a_reply/1,
     metrics_of_a_body_and_a_stream/1,
@@ -69,6 +70,7 @@ all() ->
         reads_multipart_parts,
         malformed_multipart,
         multipart_part_cut_short,
+        multipart_over_the_limits,
         multipart_read_timeout,
         metrics_of_a_reply,
         metrics_of_a_body_and_a_stream,
@@ -207,6 +209,24 @@ multipart_part_cut_short(Config) ->
         {400, _, ~"{multipart,no_part_terminator}"},
         request(Config, multipart_head(byte_size(Body)), Body)
     ).
+
+%% More parts, or headers in one, than Roadrunner reads are the client's error.
+multipart_over_the_limits(Config) ->
+    Parts = binary:copy(~"--B\r\nx-name: a\r\n\r\n\r\n", 1001),
+    Headers = binary:copy(~"x-h: 1\r\n", 101),
+    [
+        ?assertMatch(
+            {400, _, Reason},
+            request(Config, multipart_head(byte_size(Body)), Body)
+        )
+     || {Reason, Body} <- [
+            {~"{multipart,too_many_parts}", <<Parts/binary, "--B--\r\n">>},
+            {~"{multipart,too_many_headers}", <<
+                "--B\r\nx-name: a\r\n", Headers/binary, "\r\nhello\r\n--B--\r\n"
+            >>}
+        ]
+    ],
+    ok.
 
 multipart_read_timeout(Config) ->
     Body = <<"--B\r\nx-name: a\r\n\r\nshort">>,
