@@ -40,6 +40,8 @@ what the request's path names.
     metrics_of_nothing_sent/1,
     metrics_of_a_crash/1,
     metrics_of_a_websocket/1,
+    metrics_of_a_refused_websocket/1,
+    metrics_of_a_websocket_over_http2/1,
     websocket_echoes/1,
     tls_listener/1,
     ipv4_and_ipv6_share_a_port/1,
@@ -77,6 +79,8 @@ all() ->
         metrics_of_nothing_sent,
         metrics_of_a_crash,
         metrics_of_a_websocket,
+        metrics_of_a_refused_websocket,
+        metrics_of_a_websocket_over_http2,
         websocket_echoes,
         tls_listener,
         ipv4_and_ipv6_share_a_port,
@@ -281,7 +285,47 @@ metrics_of_a_crash(Config) ->
 metrics_of_a_websocket(Config) ->
     Socket = ws_connect(?config(port, Config)),
     ok = gen_tcp:close(Socket),
-    ?assertMatch(#{reason := normal, resp_status := 101}, metrics()).
+    ?assertMatch(#{reason := normal, resp_status := 101, resp_end := undefined}, metrics()).
+
+metrics_of_a_refused_websocket(Config) ->
+    %% No handshake headers: refused before a session.
+    {400, _, _} = request(Config, ~"GET /ws HTTP/1.1\r\n", <<>>),
+    ?assertMatch(
+        #{reason := normal, resp_status := 400, resp_end := End} when is_integer(End), metrics()
+    ),
+    %% Options no session can run with: the middleware crashes, and nothing
+    %% it sent is counted.
+    {500, _, _} = request(Config, ~"GET /ws_bad_opts HTTP/1.1\r\n", <<>>),
+    ?assertMatch(#{reason := {internal_error, _, _}, resp_status := undefined}, metrics()).
+
+%% No WebSocket over HTTP/2: Roadrunner answers 501.
+metrics_of_a_websocket_over_http2(_Config) ->
+    Self = self(),
+    Ref = {rr_cm_test, http2},
+    {ok, _} = roadrunner_cowmachine:start_listener(Ref, #{
+        port => 0,
+        middlewares => [?MW],
+        metrics_callback => fun(Metrics) -> Self ! {metrics, Metrics} end,
+        options => #{protocols => [http2]}
+    }),
+    try
+        {ok, Socket} = gen_tcp:connect("localhost", roadrunner_cowmachine:port(Ref), [binary]),
+        %% The preface, empty SETTINGS, and `GET /ws` on stream 1: `:method`
+        %% and `:scheme` from HPACK's static table, the rest literal.
+        Head = <<16#82, 16#86, 16#04, 3, "/ws", 16#01, 1, "x">>,
+        ok = gen_tcp:send(Socket, [
+            ~"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+            <<0:24, 4, 0, 0:32>>,
+            <<(byte_size(Head)):24, 1, 16#05, 1:32>>,
+            Head
+        ]),
+        ?assertMatch(
+            #{reason := normal, resp_status := 501, resp_end := End} when is_integer(End), metrics()
+        ),
+        ok = gen_tcp:close(Socket)
+    after
+        ok = roadrunner_cowmachine:stop_listener(Ref)
+    end.
 
 %% =============================================================================
 %% WebSockets

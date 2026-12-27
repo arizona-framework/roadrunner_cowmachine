@@ -282,9 +282,22 @@ set_options(_Opts, _Req) ->
     Req :: cowboy_req:req(), Env :: cowboy_middleware:env().
 websocket_upgrade(Req, Env, Handler, State, Opts) ->
     Session = #{handler => Handler, state => State, req => Req},
-    ok = responded(101, []),
-    _ = roadrunner_send:websocket(roadrunner_cowmachine_ws, Session, ws_opts(Opts, Req), rr(Req)),
+    WsOpts = ws_opts(Opts, Req),
+    ok =
+        case roadrunner_send:websocket(roadrunner_cowmachine_ws, Session, WsOpts, rr(Req)) of
+            ok -> responded(101, []);
+            {error, not_supported} -> refused(501);
+            %% Roadrunner does not say which 4xx it answered: 400, but for a
+            %% WebSocket version it does not speak (426) or a body it refused.
+            {error, _} -> refused(400)
+        end,
     {ok, replied(Req), Env}.
+
+%% An upgrade Roadrunner answered itself: a complete response, unlike a 101.
+-spec refused(non_neg_integer()) -> ok.
+refused(Status) ->
+    ok = responded(Status, []),
+    sent(0, fin).
 
 %% Cowboy's WebSocket options that have a Roadrunner counterpart, and the
 %% response headers set on the request (a subprotocol, cookies).

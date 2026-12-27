@@ -63,6 +63,9 @@ act(~"/read_parts", Req0, _Env) ->
     end;
 act(~"/crash", _Req, _Env) ->
     error(crashed);
+act(~"/ws_bad_opts", Req, Env) ->
+    Opts = #{max_frame_size => -1},
+    cowmachine_server:websocket_upgrade(Req, Env, ?MODULE, #{}, Opts);
 act(~"/ws", Req0, Env) ->
     Req = cowmachine_cowreq:set_resp_header(~"sec-websocket-protocol", ~"echo", Req0),
     Opts = #{idle_timeout => 60000, max_frame_size => 1000, compress => false, other => ignored},
